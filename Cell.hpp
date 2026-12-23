@@ -6,11 +6,8 @@ class Cell{
         std::string type;
         int position;
     public:
-        Cell(const std::string &ttype, int pos){
-            type = ttype;
-            position = pos;
-        }
+        Cell(const std::string& ttype, int pos);
 
-        std::string get_type() const {return type;}
-        int get_position() const {return position;}
+        std::string get_type() const;
+        int get_position() const;
 };
