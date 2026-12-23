@@ -1,6 +1,16 @@
 #include <algorithm>
 #include "Game.hpp"
 
+const MenuState menu_state;
+const ReadyState ready_state;
+const SpinState spin_state;
+const MoveState move_state;
+const ChoiceState choice_state;
+const BankState bank_state;
+const SaleState sale_state;
+const DoneState done_state;
+const EndState end_state;
+
 Game::Game(int t_maximum) {
     if (t_maximum != 5 && t_maximum != 10) throw SettingsError();
     maximum = t_maximum;
@@ -25,19 +35,36 @@ void Game::menu() {
     curr = 0;
     number = 0;
     steps = 0;
-    state = Menu;
+    change_state(menu_state);
     message = "Сколько человек будут играть?";
     options = { "2 игрока", "3 игрока", "4 игрока" };
 }
 
+void Game::change_state(const State& next) {
+    state = &next;
+    state->begin(*this);
+}
+
+void Game::click(int id) {
+    if (id < 0 || id >= int(options.size())) return;
+    state->click(*this, id);
+}
 
 void Game::step() {
-    if (state == Spin) {
-        state = Move;
-        message = "Выпало " + std::to_string(number);
-        return;
-    }
-    if (state != Move) return;
+    state->step(*this);
+}
+
+int Game::delay() const { return state->delay(); }
+bool Game::is_menu() const { return state == &menu_state; }
+bool Game::is_spinning() const { return state == &spin_state; }
+bool Game::is_end() const { return state == &end_state; }
+
+void Game::start_moving() {
+    options.clear();
+    change_state(move_state);
+}
+
+void Game::move_one_cell() {
     Player& p = player();
     p.pos++;
     steps--;
@@ -53,21 +80,6 @@ void Game::step() {
     else event(type);
 }
 
-void Game::click(int id) {
-    if (id < 0 || id >= int(options.size())) return;
-
-    switch (state) {
-    case Menu:   start_game(id + 2); break;
-    case Choice: choice(id); break;
-    case Bank:   bank_click(id); break;
-    case Sale:   sale_click(id); break;
-    case Ready:
-    case Done:   turn_click(id); break;
-    case End:    menu(); break;
-    default: break;
-    }
-}
-
 void Game::start_game(int count) {
     for (int i = 1; i <= count; i++) {
         players.push_back(Player("Игрок " + std::to_string(i)));
@@ -75,13 +87,7 @@ void Game::start_game(int count) {
     ready();
 }
 
-void Game::turn_click(int id) {
-    if (id == 0) {
-        if (state == Ready) spin();
-        else next_player();
-        return;
-    }
-
+void Game::open_service(int id) {
     previous_state = state;
     if (id == 1 && player().get_debt_number() > 0) {
         debt_id = 1;
@@ -94,7 +100,7 @@ void Game::spin() {
     number = wheel.spin(maximum);
     int left = board.finish() - player().pos;
     steps = std::min(number, left);
-    state = Spin;
+    change_state(spin_state);
     options.clear();
     message = "Колесо вращается…";
 }
@@ -114,36 +120,28 @@ void Game::bank_click(int id) {
 }
 
 void Game::sale_click(int id) {
-    state = previous_state;
     if (id == 0) message = "Жильё осталось у тебя";
     else {
         player().sell_house(id - 1);
         message = "Продано! " + options[id];
     }
-    turn_options();
+    change_state(*previous_state);
 }
 
-void Game::turn_options() {
-    if (state == Ready) options = { "Крутить колесо" };
-    else options = { "Завершить ход" };
+void Game::turn_options(const std::string& action) {
+    options = { action };
     if (player().get_debt_number() > 0) options.push_back("Кредиты");
     if (!player().houses.empty()) options.push_back("Продать жильё");
 }
 
 void Game::ready() {
-    state = Ready;
     number = 0;
     message = "Ходит " + player().name;
-    turn_options();
-}
-
-void Game::done() {
-    state = Done;
-    turn_options();
+    change_state(ready_state);
 }
 
 void Game::bank() {
-    state = Bank;
+    change_state(bank_state);
     int debt = player().get_debt(debt_id);
     int count = player().get_debt_number();
     message = "Кредит " + std::to_string(debt_id) + " из " + std::to_string(count) + ": " + rub(debt);
@@ -153,13 +151,12 @@ void Game::bank() {
 }
 
 void Game::close_bank() {
-    state = previous_state;
     message = "Остаток долга " + rub(player().get_debt_total());
-    turn_options();
+    change_state(*previous_state);
 }
 
 void Game::sale() {
-    state = Sale;
+    change_state(sale_state);
     message = "Какое жильё хочешь продать?";
     options = { "Вернуться" };
     for (const House& h : player().houses)
@@ -179,7 +176,7 @@ void Game::next_player() {
 }
 
 void Game::finish_game() {
-    state = End;
+    change_state(end_state);
 
     for (int i = 0; i < get_size(); i++) {
         for (int j = i + 1; j < get_size(); j++) {
@@ -231,7 +228,7 @@ void Game::event(const std::string& type) {
             p.happiness_points--;
         }
     }
-    done();
+    change_state(done_state);
 }
 
 void Game::show_loan(int loan) {
@@ -254,7 +251,7 @@ void Game::choice(int id) {
     Player& p = player();
     bool ask = (id == -1);
 
-    if (ask) state = Choice;
+    if (ask) change_state(choice_state);
     else message = options[id];
 
     switch (p.pos) {
@@ -439,11 +436,8 @@ void Game::choice(int id) {
 
     if (ask) return;
     if (board.get_cell(p.pos).get_type() == "fork") p.receive_salary(p.salary);
-    if (steps == 0) done();
-    else {
-        state = Move;
-        options.clear();
-    }
+    if (steps == 0) change_state(done_state);
+    else start_moving();
 }
 
 void Game::child() {
