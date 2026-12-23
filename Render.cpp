@@ -47,12 +47,12 @@ void Render::draw_token(int i, int x, int y, bool dark) {
 void Render::panel() {
     w.box(768, 22, 368, 507, w.paper);
     int active = game.number;
-    if (game.state == Game::Spin) {
+    if (game.is_spinning()) {
         int ticks = timer.getElapsedTime().asMilliseconds() / 70;
         active = 1 + ticks % game.maximum;
     }
     wheel.draw(w, game.maximum, active);
-    if (game.state == Game::Menu) draw_rules();
+    if (game.is_menu()) draw_rules();
     else draw_player();
 }
 
@@ -123,10 +123,8 @@ void Render::draw_buttons() {
 
 void Render::update() {
     int ms = timer.getElapsedTime().asMilliseconds();
-    int delay;
-    if (game.state == Game::Spin) delay = 1100;
-    else if (game.state == Game::Move) delay = 320;
-    else return;
+    int delay = game.delay();
+    if (delay == 0) return;
     if (ms >= delay) {
         game.step();
         timer.restart();
@@ -137,7 +135,7 @@ Render::Render(Window& t_window, Game& t_game) : w(t_window), game(t_game) {}
 
 void Render::draw() {
     w.window.clear(w.background);
-    if (game.state == Game::End) end.draw(w, game);
+    if (game.is_end()) end.draw(w, game);
     else {
         board();
         panel();
