@@ -5,10 +5,7 @@ class Wheel {
 private:
     std::mt19937 random_generator;
 public:
-    Wheel() : random_generator(std::random_device{}()) {}
+    Wheel();
 
-    int spin(int maximum = 5){
-        std::uniform_int_distribution<int> number(1, maximum);
-        return number(random_generator);
-    }
+    int spin(int maximum = 5);
 };
